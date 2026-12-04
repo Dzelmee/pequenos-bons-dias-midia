@@ -13,6 +13,10 @@ on:
         description: "Postar o próximo da fila agora, fora do horário"
         type: boolean
         default: false
+      testar:
+        description: "Só conferir o token, sem postar"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,6 +37,7 @@ jobs:
         env:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
           POSTAR_AGORA: ${{ github.event.inputs.agora }}
+          SO_TESTAR: ${{ github.event.inputs.testar }}
         run: python postar.py
       - name: Anotar o que foi ao ar
         run: |

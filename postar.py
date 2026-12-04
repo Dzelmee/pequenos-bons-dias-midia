@@ -39,6 +39,12 @@ def horario_da_vez(conf, feitos, agora):
 
 def main():
     conf = json.loads((RAIZ / "config.json").read_text(encoding="utf-8"))
+    if os.environ.get("SO_TESTAR") == "true":  # confere o segredo sem postar nada
+        if not os.environ.get("IG_TOKEN"):
+            sys.exit("Falta o segredo IG_TOKEN no repositório.")
+        r = chamar(f"{API}/{conf['user_id']}?" + urllib.parse.urlencode({"fields": "username,media_count", "access_token": os.environ["IG_TOKEN"]}))
+        print(f"token ok: @{r.get('username')}, {r.get('media_count')} post(s)")
+        return
     agora = dt.datetime.now(FUSO)
     forcar = os.environ.get("POSTAR_AGORA") == "true"
     if not forcar and (not conf.get("ativo") or agora.date() < dt.date.fromisoformat(conf["inicio"])):
