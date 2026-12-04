@@ -1,0 +1,46 @@
+name: Postar no Instagram
+
+on:
+  schedule:
+    # horários de Brasília 8h, 12h30 e 19h30 (em UTC); a segunda linha é uma repescagem caso o GitHub pule a primeira
+    - cron: "7 11 * * *"
+    - cron: "37 15 * * *"
+    - cron: "37 22 * * *"
+    - cron: "47 11,16,23 * * *"
+  workflow_dispatch:
+    inputs:
+      agora:
+        description: "Postar o próximo da fila agora, fora do horário"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: postar
+  cancel-in-progress: false
+
+jobs:
+  postar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Postar o próximo da fila
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          POSTAR_AGORA: ${{ github.event.inputs.agora }}
+        run: python postar.py
+      - name: Anotar o que foi ao ar
+        run: |
+          git config user.name "Jonas Dzelme"
+          git config user.email "139820182+Dzelmee@users.noreply.github.com"
+          git add publicados.jsonl
+          if ! git diff --cached --quiet; then
+            git commit -q -m "Post do dia no ar"
+            git pull -q --rebase origin main
+            git push -q origin HEAD:main
+          fi

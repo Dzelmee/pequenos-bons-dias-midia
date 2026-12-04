@@ -1,0 +1,78 @@
+"""Posta o próximo post da fila no @pequenosbonsdias. Roda no GitHub Actions nos horários do config.json.
+
+O PC do Jonas desenha os posts e sobe cada um em fila/<id>/ (post.jpg + legenda.txt).
+Aqui só sai um post por horário; o que foi ao ar fica anotado em publicados.jsonl.
+"""
+import datetime as dt, json, os, sys, time, urllib.error, urllib.parse, urllib.request
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent
+API = "https://graph.facebook.com/v23.0"
+RAW = "https://raw.githubusercontent.com/Dzelmee/pequenos-bons-dias-midia/main/"
+FUSO = dt.timezone(dt.timedelta(hours=-3))
+
+
+def chamar(url, dados=None):
+    corpo = urllib.parse.urlencode(dados).encode() if dados else None
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=corpo), timeout=60) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        sys.exit(f"Erro da API do Instagram (HTTP {e.code}): {e.read().decode(errors='replace')[:400]}")
+
+
+def publicados():
+    arq = RAIZ / "publicados.jsonl"
+    return [json.loads(l) for l in arq.read_text(encoding="utf-8").splitlines() if l.strip()] if arq.exists() else []
+
+
+def horario_da_vez(conf, feitos, agora):
+    """Último horário de hoje que já passou, se ainda não saiu post depois dele (e faz menos de 3h)."""
+    ultimo = max((dt.datetime.fromisoformat(p["quando"]) for p in feitos), default=None)
+    for h in sorted(conf["horarios"], reverse=True):
+        hh, mm = map(int, h.split(":"))
+        slot = agora.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if agora >= slot:
+            return (ultimo is None or ultimo < slot) and (agora - slot).total_seconds() < 3 * 3600
+    return False
+
+
+def main():
+    conf = json.loads((RAIZ / "config.json").read_text(encoding="utf-8"))
+    agora = dt.datetime.now(FUSO)
+    forcar = os.environ.get("POSTAR_AGORA") == "true"
+    if not forcar and (not conf.get("ativo") or agora.date() < dt.date.fromisoformat(conf["inicio"])):
+        print("postagem desligada ou antes do início")
+        return
+    feitos = publicados()
+    if not forcar and not horario_da_vez(conf, feitos, agora):
+        print("fora do horário ou já postado neste horário")
+        return
+    ja = {p["id"] for p in feitos}
+    fila = [d for d in sorted((RAIZ / "fila").iterdir()) if (d / "post.jpg").exists() and d.name not in ja]
+    if not fila:
+        sys.exit("A fila do Instagram acabou: ligue o PC para ele desenhar e subir posts novos.")
+    token = os.environ.get("IG_TOKEN")
+    if not token:
+        sys.exit("Falta o segredo IG_TOKEN no repositório.")
+    post = fila[0]
+    legenda = (post / "legenda.txt").read_text(encoding="utf-8").strip()
+    url = RAW + f"fila/{post.name}/post.jpg"
+    uid = conf["user_id"]
+    cid = chamar(f"{API}/{uid}/media", {"image_url": url, "caption": legenda, "access_token": token})["id"]
+    for _ in range(24):
+        st = chamar(f"{API}/{cid}?" + urllib.parse.urlencode({"fields": "status_code", "access_token": token}))
+        if st.get("status_code") == "FINISHED":
+            break
+        if st.get("status_code") == "ERROR":
+            sys.exit(f"O Instagram recusou a imagem: {st}")
+        time.sleep(5)
+    pub = chamar(f"{API}/{uid}/media_publish", {"creation_id": cid, "access_token": token})
+    reg = {"id": post.name, "media_id": pub.get("id"), "quando": agora.isoformat(timespec="seconds"), "url": url}
+    with (RAIZ / "publicados.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps(reg, ensure_ascii=False) + "\n")
+    print(f"publicado: {post.name} ({pub.get('id')}); restam {len(fila) - 1} na fila")
+
+
+if __name__ == "__main__":
+    main()
