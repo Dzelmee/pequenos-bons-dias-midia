@@ -2,11 +2,10 @@ name: Postar no Instagram
 
 on:
   schedule:
-    # horários de Brasília 8h, 12h30 e 19h30 (em UTC); a segunda linha é uma repescagem caso o GitHub pule a primeira
-    - cron: "7 11 * * *"
-    - cron: "37 15 * * *"
-    - cron: "37 22 * * *"
-    - cron: "47 11,16,23 * * *"
+    # confere a cada 15 minutos (repositório público: minutos grátis). O GitHub atrasa ou pula horários marcados,
+    # então o postar.py é quem decide: posta só se um horário do config.json (8h, 12h30, 19h30) passou há menos de 3h
+    # e ainda não saiu post depois dele.
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       agora:
