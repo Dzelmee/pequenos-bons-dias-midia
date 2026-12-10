@@ -27,14 +27,24 @@ def publicados():
 
 
 def horario_da_vez(conf, feitos, agora):
-    """Último horário de hoje que já passou, se ainda não saiu post depois dele (e faz menos de 3h)."""
+    """Posta se ainda não saiu post depois do último horário que já passou (hoje ou ontem), mesmo atrasado.
+
+    O GitHub atrasa ou pula horas os agendamentos, então não há janela curta: vale até o próximo horário.
+    De madrugada (antes das 8h) não posta; o horário perdido da noite anterior é pulado.
+    """
+    if agora.hour < 8:
+        return False
     ultimo = max((dt.datetime.fromisoformat(p["quando"]) for p in feitos), default=None)
-    for h in sorted(conf["horarios"], reverse=True):
-        hh, mm = map(int, h.split(":"))
-        slot = agora.replace(hour=hh, minute=mm, second=0, microsecond=0)
-        if agora >= slot:
-            return (ultimo is None or ultimo < slot) and (agora - slot).total_seconds() < 3 * 3600
-    return False
+    slots = []
+    for dia in (agora.date(), agora.date() - dt.timedelta(days=1)):
+        for h in conf["horarios"]:
+            hh, mm = map(int, h.split(":"))
+            slot = dt.datetime.combine(dia, dt.time(hh, mm), tzinfo=FUSO)
+            if slot <= agora:
+                slots.append(slot)
+    if not slots:
+        return False
+    return ultimo is None or ultimo < max(slots)
 
 
 def main():
