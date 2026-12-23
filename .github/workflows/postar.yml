@@ -35,6 +35,7 @@ jobs:
       - name: Postar o próximo da fila
         env:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          FB_TOKEN: ${{ secrets.FB_TOKEN }}
           POSTAR_AGORA: ${{ github.event.inputs.agora }}
           SO_TESTAR: ${{ github.event.inputs.testar }}
         run: python postar.py
