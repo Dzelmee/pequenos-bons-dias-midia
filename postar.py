@@ -1,4 +1,4 @@
-"""Posta o próximo post da fila no @pequenosbonsdias. Roda no GitHub Actions nos horários do config.json.
+"""Posta o próximo post da fila no @pequenosbonsdias (Instagram) e na página Pequenos Bons Dias (Facebook). Roda no GitHub Actions nos horários do config.json.
 
 O PC do Jonas desenha os posts e sobe cada um em fila/<id>/ (post.jpg + legenda.txt).
 Aqui só sai um post por horário; o que foi ao ar fica anotado em publicados.jsonl.
@@ -80,6 +80,23 @@ def escolher_post(fila, periodo):
     return fila[0]
 
 
+
+def postar_facebook(conf, url, legenda):
+    """Espelha o post na página do Facebook. Erro aqui não derruba o Instagram já publicado."""
+    token = os.environ.get("FB_TOKEN")
+    page_id = conf.get("fb_page_id")
+    if not token or not page_id:
+        print("facebook: sem FB_TOKEN/fb_page_id, pulando")
+        return None
+    try:
+        r = chamar(f"{API}/{page_id}/photos", {"url": url, "caption": legenda, "access_token": token})
+        print(f"facebook: publicado ({r.get('post_id') or r.get('id')})")
+        return r.get("post_id") or r.get("id")
+    except SystemExit as e:
+        print(f"facebook: falhou ({e})")
+        return None
+
+
 def main():
     conf = json.loads((RAIZ / "config.json").read_text(encoding="utf-8"))
     if os.environ.get("SO_TESTAR") == "true":  # confere o segredo sem postar nada
@@ -87,6 +104,11 @@ def main():
             sys.exit("Falta o segredo IG_TOKEN no repositório.")
         r = chamar(f"{API}/{conf['user_id']}?" + urllib.parse.urlencode({"fields": "username,media_count", "access_token": os.environ["IG_TOKEN"]}))
         print(f"token ok: @{r.get('username')}, {r.get('media_count')} post(s)")
+        if os.environ.get("FB_TOKEN") and conf.get("fb_page_id"):
+            fb = chamar(f"{API}/{conf['fb_page_id']}?" + urllib.parse.urlencode({"fields": "name", "access_token": os.environ["FB_TOKEN"]}))
+            print(f"facebook ok: {fb.get('name')}")
+        else:
+            print("facebook: sem FB_TOKEN/fb_page_id")
         return
     agora = dt.datetime.now(FUSO)
     forcar = os.environ.get("POSTAR_AGORA") == "true"
@@ -117,7 +139,8 @@ def main():
             sys.exit(f"O Instagram recusou a imagem: {st}")
         time.sleep(5)
     pub = chamar(f"{API}/{uid}/media_publish", {"creation_id": cid, "access_token": token})
-    reg = {"id": post.name, "media_id": pub.get("id"), "quando": agora.isoformat(timespec="seconds"), "url": url}
+    fb_post_id = postar_facebook(conf, url, legenda)
+    reg = {"id": post.name, "media_id": pub.get("id"), "fb_post_id": fb_post_id, "quando": agora.isoformat(timespec="seconds"), "url": url}
     with (RAIZ / "publicados.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps(reg, ensure_ascii=False) + "\n")
     print(f"publicado: {post.name} ({pub.get('id')}); restam {len(fila) - 1} na fila")
