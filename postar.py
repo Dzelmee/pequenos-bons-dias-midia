@@ -2,6 +2,7 @@
 
 O PC do Jonas desenha os posts e sobe cada um em fila/<id>/ (post.jpg + legenda.txt).
 Aqui só sai um post por horário; o que foi ao ar fica anotado em publicados.jsonl.
+Bom dia sai de manhã e boa noite à noite: a ordem de cada período fica em ordem.json.
 """
 import datetime as dt, json, os, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
@@ -47,6 +48,38 @@ def horario_da_vez(conf, feitos, agora):
     return ultimo is None or ultimo < max(slots)
 
 
+
+def periodo_da_vez(conf, agora, forcar):
+    """Manhã ou noite pelo horário que está valendo (não pela hora em que o GitHub rodou)."""
+    if not forcar:
+        slots = []
+        for dia in (agora.date(), agora.date() - dt.timedelta(days=1)):
+            for h in conf["horarios"]:
+                hh, mm = map(int, h.split(":"))
+                slot = dt.datetime.combine(dia, dt.time(hh, mm), tzinfo=FUSO)
+                if slot <= agora:
+                    slots.append(slot)
+        if slots:
+            return "manha" if max(slots).hour < 12 else "noite"
+    return "manha" if agora.hour < 15 else "noite"
+
+
+def escolher_post(fila, periodo):
+    """Próximo post do período: ordem.json manda; fora dele, vale a palavra no nome da pasta."""
+    arq = RAIZ / "ordem.json"
+    if arq.exists():
+        ordem = json.loads(arq.read_text(encoding="utf-8"))
+        por_nome = {d.name: d for d in fila}
+        for nome in ordem.get(periodo, []):
+            if nome in por_nome:
+                return por_nome[nome]
+    chaves = ("noite", "dormir", "sono", "fim-de-dia") if periodo == "noite" else ("bom-dia", "cafe", "dia-novo", "manha")
+    for d in fila:
+        if any(c in d.name for c in chaves):
+            return d
+    return fila[0]
+
+
 def main():
     conf = json.loads((RAIZ / "config.json").read_text(encoding="utf-8"))
     if os.environ.get("SO_TESTAR") == "true":  # confere o segredo sem postar nada
@@ -71,7 +104,7 @@ def main():
     token = os.environ.get("IG_TOKEN")
     if not token:
         sys.exit("Falta o segredo IG_TOKEN no repositório.")
-    post = fila[0]
+    post = escolher_post(fila, periodo_da_vez(conf, agora, forcar))
     legenda = (post / "legenda.txt").read_text(encoding="utf-8").strip()
     url = RAW + f"fila/{post.name}/post.jpg"
     uid = conf["user_id"]
